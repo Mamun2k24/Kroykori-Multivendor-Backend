@@ -334,7 +334,7 @@ export const requestPasswordReset = async (req, res) => {
     if (isMail) {
       const message = `Your password reset OTP code is ${otp}`;
       await mailTransporter.sendMail({
-        from: `"Ab" <${process.env.EMAIL_USER}>`,
+        from: `"Kroykori.com" <${process.env.EMAIL_USER}>`,
         to: user.email,
         subject: "Password Reset OTP",
         text: message,
