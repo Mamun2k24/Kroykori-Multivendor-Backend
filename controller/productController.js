@@ -652,6 +652,7 @@ export const getAllProducts = async (req, res) => {
   }
 };
 
+
 export const updateProductById = async (req, res) => {
   try {
     const { id } = req.params;
@@ -673,6 +674,11 @@ export const updateProductById = async (req, res) => {
     const body = req.body || {};
     const update = {};
     const errors = {};
+
+    // Track stock changes for history
+    const previousStock = Number(product.stock ?? 0);
+    let nextStock = previousStock;
+    let stockChanged = false;
 
     /* =========================
        Basic information
@@ -719,35 +725,26 @@ export const updateProductById = async (req, res) => {
     }
 
     if ("longDetails" in body) {
-      const cleanLongDetails = sanitizeHtml(String(body.longDetails || ""), {
-        allowedTags: [
-          "p",
-          "br",
-          "b",
-          "strong",
-          "i",
-          "em",
-          "u",
-          "ul",
-          "ol",
-          "li",
-          "h1",
-          "h2",
-          "h3",
-          "span",
-          "div",
-        ],
-        allowedAttributes: {
-          "*": ["style"],
-        },
-        allowedStyles: {
-          "*": {
-            color: [/^.*$/],
-            background: [/^.*$/],
-            textAlign: [/^left$|^right$|^center$|^justify$/],
+      const cleanLongDetails = sanitizeHtml(
+        String(body.longDetails || ""),
+        {
+          allowedTags: [
+            "p", "br", "b", "strong", "i", "em",
+            "u", "ul", "ol", "li", "h1", "h2",
+            "h3", "span", "div",
+          ],
+          allowedAttributes: {
+            "*": ["style"],
           },
-        },
-      }).trim();
+          allowedStyles: {
+            "*": {
+              color: [/^.*$/],
+              background: [/^.*$/],
+              textAlign: [/^left$|^right$|^center$|^justify$/],
+            },
+          },
+        }
+      ).trim();
 
       if (!cleanLongDetails) {
         errors.longDetails = {
@@ -799,6 +796,33 @@ export const updateProductById = async (req, res) => {
     }
 
     /* =========================
+       Stock validation
+    ========================= */
+
+    if ("stock" in body) {
+      const newStock = Number(body.stock);
+
+      if (
+        body.stock === "" ||
+        body.stock === null ||
+        !Number.isFinite(newStock) ||
+        newStock < 0
+      ) {
+        errors.stock = {
+          message: "Stock must be a valid non-negative number",
+        };
+      } else {
+        nextStock = newStock;
+        stockChanged = newStock !== previousStock;
+        update.stock = newStock;
+
+        // Automatically synchronize status with stock
+        update.status =
+          newStock === 0 ? "out_of_stock" : "available";
+      }
+    }
+
+    /* =========================
        Category validation
     ========================= */
 
@@ -817,7 +841,7 @@ export const updateProductById = async (req, res) => {
         };
       } else if (
         !categoryIds.every((categoryId) =>
-          mongoose.isValidObjectId(categoryId),
+          mongoose.isValidObjectId(categoryId)
         )
       ) {
         errors.categories = {
@@ -825,9 +849,7 @@ export const updateProductById = async (req, res) => {
         };
       } else {
         const categories = await Category.find({
-          _id: {
-            $in: categoryIds,
-          },
+          _id: { $in: categoryIds },
         }).select("name parent");
 
         if (categories.length !== categoryIds.length) {
@@ -836,11 +858,11 @@ export const updateProductById = async (req, res) => {
           };
         } else {
           const parentCategories = categories.filter(
-            (category) => !category.parent,
+            (category) => !category.parent
           );
 
           const subCategories = categories.filter(
-            (category) => category.parent,
+            (category) => category.parent
           );
 
           if (parentCategories.length !== 1) {
@@ -904,7 +926,10 @@ export const updateProductById = async (req, res) => {
         .trim()
         .toLowerCase();
 
-      const allowedDeliveryTypes = ["cash_on_delivery", "free_delivery"];
+      const allowedDeliveryTypes = [
+        "cash_on_delivery",
+        "free_delivery",
+      ];
 
       if (!allowedDeliveryTypes.includes(deliveryType)) {
         errors.delivery = {
@@ -954,16 +979,13 @@ export const updateProductById = async (req, res) => {
           : null,
 
         limit: Number(preBook.limit || 0),
-
-        // কতজন pre-book করেছে
         bookedCount: Number(preBook.bookedCount || 0),
-
-        // optional advance payment setting
-        requireAdvancePayment: Boolean(preBook.requireAdvancePayment),
-
-        advancePercentage: Number(preBook.advancePercentage || 0),
-
-        // pre-book manually বন্ধ করার জন্য
+        requireAdvancePayment: Boolean(
+          preBook.requireAdvancePayment
+        ),
+        advancePercentage: Number(
+          preBook.advancePercentage || 0
+        ),
         closed: Boolean(preBook.closed),
       };
     }
@@ -972,12 +994,15 @@ export const updateProductById = async (req, res) => {
        Product status
     ========================= */
 
-    if ("status" in body) {
+    if ("status" in body && !("stock" in body)) {
       const status = String(body.status || "")
         .trim()
         .toLowerCase();
 
-      const allowedStatuses = ["available", "out_of_stock"];
+      const allowedStatuses = [
+        "available",
+        "out_of_stock",
+      ];
 
       if (!allowedStatuses.includes(status)) {
         errors.status = {
@@ -998,7 +1023,7 @@ export const updateProductById = async (req, res) => {
             ...new Set(
               body.color
                 .map((color) => String(color || "").trim())
-                .filter(Boolean),
+                .filter(Boolean)
             ),
           ]
         : [];
@@ -1009,7 +1034,6 @@ export const updateProductById = async (req, res) => {
         ? body.sizeWeight
             .map((item) => {
               const size = String(item?.size || "").trim();
-
               return size ? { size } : null;
             })
             .filter(Boolean)
@@ -1021,7 +1045,6 @@ export const updateProductById = async (req, res) => {
         ? body.chest
             .map((item) => {
               const size = String(item?.size || "").trim();
-
               return size ? { size } : null;
             })
             .filter(Boolean)
@@ -1033,7 +1056,6 @@ export const updateProductById = async (req, res) => {
         ? body.waist
             .map((item) => {
               const size = String(item?.size || "").trim();
-
               return size ? { size } : null;
             })
             .filter(Boolean)
@@ -1062,44 +1084,74 @@ export const updateProductById = async (req, res) => {
       admin approval প্রয়োজন হবে।
     */
 
-    if (!isAdminUser(req.user) && product.productSource === "seller") {
+    if (
+      !isAdminUser(req.user) &&
+      product.productSource === "seller"
+    ) {
       update.approvalStatus = "pending";
-
       update.rejectionReason = null;
       update.approvedBy = null;
       update.approvedAt = null;
       update.isPublished = false;
     }
 
+    /* =========================
+       Save product
+    ========================= */
+
     Object.assign(product, update);
 
     await product.save();
 
-    if (!isAdminUser(req.user) && product.productSource === "seller") {
+    /* =========================
+       Save stock history
+    ========================= */
+
+    if (stockChanged) {
+      await StockHistory.create({
+        product: product._id,
+        action: "set",
+        quantity: nextStock,
+        previousStock,
+        newStock: nextStock,
+        reason: "Updated from Edit Product",
+        note: "Stock quantity changed through product editor.",
+        updatedBy: req.user?._id || req.user?.id || null,
+      });
+    }
+
+    /* =========================
+       Seller notification
+    ========================= */
+
+    if (
+      !isAdminUser(req.user) &&
+      product.productSource === "seller"
+    ) {
       await notifyAdmins({
         sender: req.user?._id || req.user?.id,
-
         type: "product",
-
         title: "Seller Product Updated",
-
         message: `${product.productName} was updated and requires approval.`,
-
         priority: "normal",
-
         productId: product._id,
         shopId: product.shop,
-
         actionUrl: `/admin/products/${product._id}`,
-
         metadata: {
           sellerId: product.seller,
           approvalStatus: "pending",
         },
       }).catch((error) => {
-        console.error("Product update notification failed:", error);
+        console.error(
+          "Product update notification failed:",
+          error
+        );
       });
     }
+
+    /* =========================
+       Populate product
+    ========================= */
 
     await product.populate([
       {
@@ -1123,6 +1175,7 @@ export const updateProductById = async (req, res) => {
 
       product,
     });
+
   } catch (error) {
     if (
       error?.code === 11000 &&
@@ -1142,7 +1195,7 @@ export const updateProductById = async (req, res) => {
       const errors = {};
 
       for (const [field, validationError] of Object.entries(
-        error.errors || {},
+        error.errors || {}
       )) {
         errors[field] = {
           message: validationError.message,
@@ -1162,6 +1215,7 @@ export const updateProductById = async (req, res) => {
     });
   }
 };
+
 
 export const getFlashSaleProducts = async (req, res) => {
   try {
