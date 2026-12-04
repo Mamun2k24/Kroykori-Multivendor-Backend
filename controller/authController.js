@@ -176,44 +176,100 @@ export const sendOtp = async (req, res) => {
    VERIFY OTP (Email or Mobile)
 ======================== */
 
+
+/* ========================
+   VERIFY OTP (Email or Mobile)
+======================== */
+
 export const verifyOtp = async (req, res) => {
-  const { mobile, email, otp } = req.body;
-
-  if ((!mobile && !email) || !otp) {
-    return res
-      .status(400)
-      .json({ message: "Email or mobile and OTP are required." });
-  }
-
   try {
-    let user;
+    const { mobile, email, otp } = req.body;
 
-    if (mobile) {
-      user = await User.findOne({ mobile });
-    } else if (email) {
-      user = await User.findOne({ email: email.toLowerCase() });
+    // 1. Validate request
+    if ((!mobile && !email) || !otp) {
+      return res.status(400).json({
+        success: false,
+        message: "Email or mobile and OTP are required.",
+      });
     }
 
+    // 2. Validate OTP format
+    const enteredOtp = String(otp).trim();
+
+    if (!/^\d{4}$/.test(enteredOtp)) {
+      return res.status(400).json({
+        success: false,
+        message: "Please enter a valid 4-digit OTP.",
+      });
+    }
+
+    // 3. Find user and explicitly select hidden OTP fields
+    let query;
+
+    if (email) {
+      query = {
+        email: email.trim().toLowerCase(),
+      };
+    } else {
+      query = {
+        mobile: mobile.trim(),
+      };
+    }
+
+    const user = await User.findOne(query).select(
+      "+verificationOtp +otpExpiresAt"
+    );
+
+    // 4. Check user
     if (!user) {
-      return res.status(404).json({ message: "User not found." });
+      return res.status(404).json({
+        success: false,
+        message: "User not found.",
+      });
     }
 
-    if (!user.verificationOtp || String(user.verificationOtp) !== String(otp)) {
-      return res.status(400).json({ message: "Invalid OTP." });
+    // 5. Check whether OTP exists
+    if (!user.verificationOtp) {
+      return res.status(400).json({
+        success: false,
+        message: "OTP not found. Please request a new OTP.",
+      });
     }
 
-    if (!user.otpExpiresAt || user.otpExpiresAt < new Date()) {
-      return res.status(400).json({ message: "OTP has expired." });
+    // 6. Check OTP expiration
+    if (
+      !user.otpExpiresAt ||
+      user.otpExpiresAt.getTime() < Date.now()
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "OTP has expired. Please request a new OTP.",
+      });
     }
 
+    // 7. Compare OTP
+    if (
+      String(user.verificationOtp).trim() !== enteredOtp
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid OTP. Please enter the correct OTP.",
+      });
+    }
+
+    // 8. Verify user and clear OTP
     user.isVerified = true;
     user.verificationOtp = null;
     user.otpExpiresAt = null;
+
     await user.save();
 
+    // 9. Generate JWT token
     const token = generateToken(user);
 
-    res.status(200).json({
+    // 10. Send successful response
+    return res.status(200).json({
+      success: true,
       message: "OTP verified successfully.",
       token,
       user: {
@@ -223,13 +279,20 @@ export const verifyOtp = async (req, res) => {
         mobile: user.mobile,
         isVerified: user.isVerified,
         role: user.role,
+        sellerStatus: user.sellerStatus,
       },
     });
+
   } catch (error) {
     console.error("❌ Error verifying OTP:", error);
-    res.status(500).json({ message: "Failed to verify OTP." });
+
+    return res.status(500).json({
+      success: false,
+      message: "Failed to verify OTP.",
+    });
   }
 };
+
 
 
 export const requestPasswordReset = async (req, res) => {

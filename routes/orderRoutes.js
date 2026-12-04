@@ -49,6 +49,7 @@ import {
   updateAdminSellerOrderStatus,
 } from "../controller/orderController.js";
 import { sendOrderToSteadfast } from "../controller/steadfast.controller.js";
+import { permanentlyDeleteOrder } from "../controller/permanentDeleteOrder.controller.js";
 
 const router = express.Router();
 
@@ -205,6 +206,19 @@ router.put(
   ensureAdmin,
   updateOrderStatus,
 );
+
+
+/* =====================================================
+   Permanent Delete Order — Admin Only
+===================================================== */
+
+router.delete(
+  "/order/:orderId/permanent",
+  protect,
+  ensureAdmin,
+  permanentlyDeleteOrder
+);
+
 
 router.delete(
   "/order/:orderId",
